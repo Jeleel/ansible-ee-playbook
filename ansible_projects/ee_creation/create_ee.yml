@@ -1,0 +1,48 @@
+---
+- name: Create and build a new execution environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Ensure the execution environment build directory exists
+      ansible.builtin.file:
+        path: /tmp/my_ee_build
+        state: directory
+        mode: '0755'
+    
+    - name: Create the requirements.yml file for collections
+      ansible.builtin.copy:
+        content: |
+          collections:
+            - community.general
+        dest: /tmp/my_ee_build/requirements.yml
+    
+    - name: Create the Ansible Containerfile
+      ansible.builtin.copy:
+        content: |
+          ARG EE_BASE_IMAGE=quay.io/ansible/ansible-runner:latest
+          FROM $EE_BASE_IMAGE
+          COPY requirements.yml /tmp/requirements.yml
+          RUN ansible-galaxy collection install -r /tmp/requirements.yml --collections-path /usr/share/ansible/collections
+        dest: /tmp/my_ee_build/Containerfile
+    
+    - name: Build the execution environment image
+      community.general.ansible_builder:
+        src_path: /tmp/my_ee_build
+        tag: my-first-ee
+      ignore_errors: true
+
+    - name: Check if image was built
+      ansible.builtin.command: podman images | grep my-first-ee
+      register: image_check
+      
+    - name: Report success
+      ansible.builtin.debug:
+        msg: "The 'my-first-ee' image has been successfully built!"
+      when: image_check.rc == 0
+
+    - name: Report failure
+      ansible.builtin.debug:
+        msg: "Failed to build the 'my-first-ee' image. Please check for errors above."
+      when: image_check.rc != 0
